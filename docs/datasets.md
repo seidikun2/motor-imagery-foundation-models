@@ -84,8 +84,13 @@ alvos LR inválidos e sinais não finitos ficam no relatório. Escalares origina
 de TrialData são preservados sem converter códigos desconhecidos em acerto,
 erro ou timeout. O resultado não define a classe nem seleciona tentativas.
 
-O vetor temporal deve começar em −2 s com passo 1/SRATE. Isso não identifica
-o evento físico. Sem perfil, o zero permanece desconhecido. Com perfil, o
+O leitor aceita `BCI.time` em segundos ou milissegundos quando o vetor inteiro
+corresponde à grade iniciada em −2 s com passo 1/SRATE. A tolerância é de
+0,001 amostra. Em `trials.jsonl`, `metadata.time_unit` registra a escala
+compatível e `metadata.zero_sample` indica o índice de zero, contado a partir
+de 0. A conversão se aplica somente ao relógio. O sinal e o campo
+`triallength` permanecem independentes dessa escala. A localização do zero
+não identifica o evento físico. Sem perfil, o zero permanece desconhecido. Com perfil, o
 comando exige `--time-origin target` ou `--time-origin feedback` após verificação
 independente. A opção nomeia o zero existente, sem deslocar o sinal. A janela
 é relativa a esse zero. Não compare períodos ancorados em eventos distintos.

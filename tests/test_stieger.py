@@ -110,3 +110,47 @@ def test_stieger_audit_cli(tmp_path, session):
     counts = json.loads((output / "summary.json").read_text())["sessions"]["2"]
     assert counts == dict(total=5, included=2, excluded=3, short_trial=1,
                           non_lr_task=1, artifact=1, left=1, right=1)
+
+
+@pytest.mark.parametrize("rate", [200, 1000])
+def test_time_units_same_epoch(tmp_path, session, rate):
+    """Same clock, stored as seconds or milliseconds, same samples."""
+    from motor_imagery.preprocessing import Preprocessing, prepare
+
+    session["SRATE"] = rate
+    for field in ("time", "data", "TrialData"):
+        session[field] = session[field][1:2]
+    grid = np.arange(-2 * rate, 2 * rate)
+    session["data"][0] = np.tile(grid, (3, 1))
+    path = tmp_path / "clock.mat"
+    for unit, scale in (("ms", 1000), ("s", 1)):
+        session["time"][0] = (grid * scale / rate).astype(np.float32)
+        savemat(path, {"BCI": session})
+        trial, = read_stieger(path, 1, 1, time_origin="feedback")
+        assert trial.tmin == -2
+        assert trial.metadata["time_unit"] == unit
+        assert trial.metadata["zero_sample"] == 2 * rate
+        assert trial.metadata["triallength"] == 2
+        result = prepare(trial, Preprocessing(channels=["C3"]))
+        np.testing.assert_allclose(result.data[0], np.arange(rate // 2, 2 * rate) * 1e-6)
+
+
+@pytest.mark.parametrize("error", ["offset", "nan", "gap", "drift", "truncated"])
+def test_invalid_ms_clock(tmp_path, session, error):
+    t = session["time"][0] * 1000
+    if error == "offset":
+        t += 5
+    elif error == "nan":
+        t[2] = np.nan
+    elif error == "gap":
+        t[450:] += 5
+    elif error == "drift":
+        t *= 1.01
+    elif error == "truncated":
+        t = t[:400]
+        session["data"][0] = session["data"][0][:, :400]
+    session["time"][0] = t
+    path = tmp_path / "broken.mat"
+    savemat(path, {"BCI": session})
+    with pytest.raises(ValueError, match="tentativa 1.*SRATE=200"):
+        next(read_stieger(path, 1, 1))

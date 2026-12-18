@@ -47,6 +47,29 @@ def _trial_metadata(record):
     return fields
 
 
+def _clock(time, sfreq, index):
+    """Identifica a escala pela grade inteira, sem deslocar o zero nem o EEG."""
+    context = f"BCI.time inválido na tentativa {index} (SRATE={sfreq:g}, n={time.size})"
+    if time.size <= 2 * sfreq:
+        raise ValueError(f"{context}: o vetor não alcança o zero esperado")
+    if not np.isfinite(time).all():
+        raise ValueError(f"{context}: valores não finitos")
+
+    # A tolerância de 0,001 amostra vale nas duas escalas, inclusive para float32.
+    expected = np.arange(time.size) / sfreq - 2
+    for unit, scale in (("s", 1), ("ms", 1000)):
+        seconds = time / scale
+        if np.allclose(seconds, expected, rtol=0, atol=1e-3 / sfreq):
+            return float(seconds[0]), unit, int(np.argmin(np.abs(seconds)))
+
+    raise ValueError(
+        f"{context}: início={time[0]:.10g}, fim={time[-1]:.10g}, "
+        f"passo mediano={np.median(np.diff(time)):.10g}, "
+        f"índice mais próximo de zero={np.argmin(np.abs(time))}, "
+        f"esperado={2 * sfreq:g}. Confira a escala (s ou ms) e a continuidade."
+    )
+
+
 def read_stieger(path, subject, session, *, time_origin="unknown"):
     """Gera uma Trial por tentativa original, inclusive fora do recorte LR.
 
@@ -79,9 +102,7 @@ def read_stieger(path, subject, session, *, time_origin="unknown"):
         eeg = np.atleast_2d(eeg)
         if time.ndim != 1 or eeg.shape != (len(labels), time.size):
             raise ValueError(f"Dimensões de EEG, canais e tempo incompatíveis na tentativa {index}")
-        expected = np.arange(time.size) / sfreq - 2
-        if time.size <= 2 * sfreq or not np.allclose(time, expected, rtol=0, atol=1e-3 / sfreq):
-            raise ValueError(f"Tempo incompatível com SRATE ou zero deslocado na tentativa {index}")
+        tmin, unit, zero_sample = _clock(time, sfreq, index)
 
         fields = _trial_metadata(record)
         task, target = fields["tasknumber"], fields["targetnumber"]
@@ -101,8 +122,9 @@ def read_stieger(path, subject, session, *, time_origin="unknown"):
             condition="LR" if task == 1 else f"task_{task}",
             event=target, label=label,
             data=None if reasons else eeg[picks] * 1e-6,
-            info=info.copy(), tmin=float(time[0]), time_origin=time_origin,
+            info=info.copy(), tmin=tmin, time_origin=time_origin,
             exclusions=tuple(reasons),
-            metadata={**fields, "original_channels": labels, "noisechan": noise,
+            metadata={**fields, "time_unit": unit, "zero_sample": zero_sample,
+                      "original_channels": labels, "noisechan": noise,
                       "montage": "colin27_1005"},
         )
