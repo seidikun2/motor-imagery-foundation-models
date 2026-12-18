@@ -1,0 +1,5 @@
+# Experimento intrassessão em FIF reparado. Conferir filtros do reparo antes da análise.
+window_s: [0.5, 2.0]
+sampling_hz: 200
+bandpass_hz: [5, 35]
+bad_channels: drop

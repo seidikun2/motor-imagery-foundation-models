@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from motor_imagery.datasets.core import validated
-from motor_imagery.datasets.wap import read_wap
+from motor_imagery.datasets.wap import read_wap, wap_inventory
 
 
 def _fif(path, events=((1, "Stim/769"), (5, "770")), *, bads=("C4",), nan=False):
@@ -126,3 +126,47 @@ def test_wap_audit_cli(tmp_path):
     assert rows[0]["key"] == ["wap", "01", "Trn1", 1, "run1", 323]
     assert rows[0]["metadata"]["session_nb"] == "06"
     assert [r["label"] for r in rows] == [0, 1]
+
+
+def test_inventory_uses_all_dates_including_unavailable_recordings(tmp_path):
+    _fif(tmp_path / "later_raw.fif")
+    master = _master(
+        tmp_path,
+        ("Trn1", "2024-03-01", "1", "a", "later_raw.fif"),
+        ("BarTrn1", "2024-02-01", "1", "a", ""),
+        ("Trn1", "2024-01-01T10:00", "1", "a", "absent_raw.fif"),
+        ("Trn1", "2024-01-01T11:00", "1", "b", "also_absent_raw.fif"),
+    )
+    with master.open("a", newline="") as stream:
+        csv.writer(stream).writerow(["10", "Other", "2024-01-01", "", "a", "other.gdf"])
+    assert wap_inventory(master) == [
+        ("01", "BarTrn1", 1), ("01", "Trn1", 1), ("01", "Trn1", 2), ("10", "Other", 1)
+    ]
+    assert wap_inventory(master, ["Trn1"]) == [("01", "Trn1", 1), ("01", "Trn1", 2)]
+    assert wap_inventory(master, []) == []
+    with pytest.raises(FileNotFoundError, match="line 4"):
+        list(read_wap(master, "01", [1]))
+    assert next(read_wap(master, "01", [2])).session == 2
+
+
+@pytest.mark.parametrize(
+    "person,condition,alias",
+    [("01", "Trn1", "relative"), ("02", "Trn1", "hard"), ("01", "Other", "symbolic")],
+)
+def test_inventory_rejects_reused_files_across_groups(tmp_path, person, condition, alias):
+    source = tmp_path / "recording_raw.fif"
+    source.touch()
+    other = tmp_path / "alias_raw.fif"
+    if alias == "hard":
+        other.hardlink_to(source)
+    elif alias == "symbolic":
+        other.symlink_to(source)
+    else:
+        other = "./recording_raw.fif"
+    master = _master(tmp_path, ("Trn1", "2024-01-01", "", "a", source))
+    with master.open("a", newline="") as stream:
+        csv.writer(stream).writerow([person, condition, "2024-01-02", "", "a", other])
+    with pytest.raises(ValueError, match=r"duplicate WAP recording file at lines (2 and 3|3 and 2)"):
+        wap_inventory(master)
+    if condition == "Other":
+        assert wap_inventory(master, ["Trn1"]) == [("01", "Trn1", 1)]

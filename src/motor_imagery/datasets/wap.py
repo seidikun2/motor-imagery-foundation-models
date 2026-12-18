@@ -11,55 +11,105 @@ import numpy as np
 from .core import Trial
 
 
-def _recordings(master, subject, condition, sessions):
-    requested = list(sessions)
-    if not requested or any(type(s) is not int or s < 1 for s in requested):
-        raise ValueError("sessions must contain positive integers")
-    if len(set(requested)) != len(requested):
-        raise ValueError("duplicate session")
+def _session_rows(master, conditions=None, subject=None):
+    """Rank unique calendar days before selecting sessions or reading files."""
+    groups = {}
     with master.open(encoding="utf-8-sig", newline="") as stream:
         table = csv.DictReader(stream)
         required = {"subject", "type", "full_date", "recording_id"}
         if not required.issubset(table.fieldnames or ()):
             raise ValueError("missing WAP master columns")
-        rows = [r for r in table if r["subject"] == subject and r["type"] == condition]
+        for row in table:
+            person, condition = row["subject"], row["type"]
+            if subject is not None and person != subject:
+                continue
+            if conditions is not None and condition not in conditions:
+                continue
+            if not (person or "").strip() or not (condition or "").strip():
+                raise ValueError(f"missing WAP subject or type at line {table.line_num}")
+            try:
+                day = datetime.fromisoformat(row["full_date"] or "").date()
+            except ValueError:
+                raise ValueError(f"invalid WAP full_date at line {table.line_num}") from None
+            days = groups.setdefault((person, condition), {})
+            days.setdefault(day, []).append((table.line_num, row))
 
-    # Date ranks use all recordings for this subject and condition before selection.
-    for row in rows:
-        row["day"] = datetime.fromisoformat(row["full_date"] or "").date()
-    days = sorted({row["day"] for row in rows})
-    if max(requested) > len(days):
-        raise ValueError("no WAP recordings for requested subject, condition or session")
+    for person, condition in sorted(groups):
+        days = groups[person, condition]
+        for session, day in enumerate(sorted(days), 1):
+            yield (person, condition, session), days[day]
 
-    files, runs, recordings = set(), set(), []
-    for row in rows:
-        session = days.index(row["day"]) + 1
-        if session not in requested:
-            continue
+
+def _checked_runs(master, rows, files, *, allow_missing=False):
+    """Track physical files across calls, but recording IDs only within a session."""
+    runs, records = set(), []
+    for line, row in rows:
         run = (row["recording_id"] or "").strip()
-        if not run or (session, run) in runs:
-            raise ValueError("missing or duplicate recording_id within session")
-        runs.add((session, run))
+        if not run or run in runs:
+            raise ValueError(f"missing or duplicate recording_id within session at line {line}")
+        runs.add(run)
         for column in ("final_repaired_file", "repaired_file", "gdf_file"):
             value = (row.get(column) or "").strip()
             if value:
                 break
         else:
-            raise ValueError("missing WAP recording path")
-        path = (master.parent / Path(value).expanduser()).resolve(strict=True)
-        stat = path.stat()
+            if allow_missing:
+                continue
+            raise ValueError(f"missing WAP recording path at line {line}")
+        try:
+            path = (master.parent / Path(value).expanduser()).resolve(strict=True)
+            stat = path.stat()
+        except FileNotFoundError:
+            if allow_missing:
+                continue
+            raise FileNotFoundError(f"missing WAP recording file at line {line}") from None
         key = (stat.st_dev, stat.st_ino)
         if key in files:
-            raise ValueError("duplicate WAP recording file")
-        files.add(key)
+            raise ValueError(f"duplicate WAP recording file at lines {files[key]} and {line}")
+        files[key] = line
         metadata = {
             "session_nb": row.get("session_nb") or None,
             "full_date": row["full_date"],
             "recording_id": run,
             "source_column": column,
         }
-        recordings.append((session, path, metadata))
-    return sorted(recordings, key=lambda item: item[0])
+        records.append((path, metadata))
+    return records
+
+
+def wap_inventory(master, conditions=None) -> list[tuple[str, str, int]]:
+    """List subject, condition and chronological session keys without loading EEG.
+
+    Missing paths/files remain scheduled for session-level errors in read_wap.
+    Reject a physical file used twice anywhere in the selected inventory,
+    including links. Errors identify CSV lines without exposing private paths.
+    """
+    master = Path(master).expanduser()
+    if isinstance(conditions, str):
+        raise TypeError("conditions must be a sequence of WAP condition names")
+    keys, files = [], {}
+    for key, rows in _session_rows(master, conditions):
+        _checked_runs(master, rows, files, allow_missing=True)
+        keys.append(key)
+    return keys
+
+
+def _recordings(master, subject, condition, sessions):
+    requested = list(sessions)
+    if not requested or any(type(s) is not int or s < 1 for s in requested):
+        raise ValueError("sessions must contain positive integers")
+    if len(set(requested)) != len(requested):
+        raise ValueError("duplicate session")
+    groups = dict(_session_rows(master, [condition], subject))
+    if max(requested) > len(groups):
+        raise ValueError("no WAP recordings for requested subject, condition or session")
+
+    files, recordings = {}, []
+    for session in sorted(requested):
+        rows = groups[subject, condition, session]
+        for path, metadata in _checked_runs(master, rows, files):
+            recordings.append((session, path, metadata))
+    return recordings
 
 
 def _open(path):

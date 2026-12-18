@@ -1,6 +1,6 @@
 # Roteiro de desenvolvimento
 
-A [etapa 2](docs/datasets.md) tem implementação e testes sintéticos. A validação em gravações reais continua pendente. As etapas 3 a 14 são planejadas. Cada linha especifica o que inspecionar para aceitar uma etapa. Registrar separadamente falhas, verificações indisponíveis e testes executados. Dados sintéticos servem para verificar software. Evidência científica requer dados reais e os controles definidos em [Perguntas de pesquisa](RESEARCH_QUESTIONS.md).
+Os [leitores](docs/datasets.md) e o [benchmark convencional](docs/benchmark.md) estão implementados. A execução do lote real depende dos dados locais. As etapas 4 a 14 são planejadas. Cada linha especifica o que inspecionar para aceitar uma etapa. Registrar separadamente falhas, verificações indisponíveis e testes executados. Dados sintéticos servem para verificar software. Evidência científica requer dados reais e os controles definidos em [Perguntas de pesquisa](RESEARCH_QUESTIONS.md).
 
 | Etapa | Entrega | Verificação e evidência de aceite |
 |---|---|---|

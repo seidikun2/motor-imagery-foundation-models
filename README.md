@@ -5,10 +5,17 @@ comparar métodos convencionais e o Universal Brain Model (UBM), medir a
 generalização entre sessões e investigar a base neurofisiológica dos sinais
 usados na decisão.
 
-**Etapa 2.** Os leitores WAP e Stieger, adaptados do [protótipo](docs/prototipo.md),
-estão integrados ao pacote. A validação usou arquivos sintéticos. Falta conferir
-as gravações reais, o reparo WAP e a referência temporal do Stieger.
+**Etapa 3.** O benchmark local executa oito classificadores convencionais
+para todos os participantes, uma sessão de cada vez. Priorize o WAP.
+Confira a origem dos dados e filtros do reparo antes de interpretar resultados.
 
+```bash
+uv sync --locked
+uv run --locked python -m motor_imagery.benchmark wap --all
+```
+
+- [Benchmark WAP e Stieger, modelos, saídas e retomada](docs/benchmark.md)
+- [Revisão do protótipo original](docs/prototipo.md)
 - [Como carregar e validar WAP e Stieger](docs/datasets.md)
 - [Perguntas, hipóteses, experimentos e figuras](RESEARCH_QUESTIONS.md)
 - [Etapas e critérios de aceite](ROADMAP.md)
