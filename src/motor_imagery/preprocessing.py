@@ -41,10 +41,10 @@ class Preprocessing:
                 raise ValueError("Expected a positive value")
 
 
-def _samples(trial, bounds):
+def _samples(trial, bounds, limit):
     """Semi-open window, rounded to the closest native samples."""
     start, stop = np.rint((np.asarray(bounds) - trial.tmin) * trial.info["sfreq"]).astype(int)
-    if start < 0 or stop > trial.data.shape[1] or stop <= start:
+    if start < 0 or stop > limit or stop <= start:
         return None
     return trial.data[:, start:stop]
 
@@ -62,17 +62,39 @@ def prepare(trial: Trial, config: Preprocessing) -> Trial:
     def exclude(reason):
         return replace(trial, data=None, exclusions=(reason,))
 
-    x = _samples(trial, config.window_s)
-    duration = trial.metadata.get("triallength")
-    if x is None or (duration is not None and config.window_s[1] > duration):
+    fs = trial.info["sfreq"]
+    limit = trial.data.shape[1]
+    if trial.dataset == "stieger":
+        # Limite exclusivo na grade nativa, antes de filtrar ou reamostrar.
+        result = trial.metadata.get("resultind")
+        duration = trial.metadata.get("triallength")
+        if result is not None:
+            if not isinstance(result, (float, int)) or not np.isfinite(result) or not float(result).is_integer():
+                return exclude("invalid_result_index")
+            limit = int(result) - 1
+            zero = round(-trial.tmin * fs)
+            if not zero <= limit < trial.data.shape[1]:
+                return exclude("invalid_result_index")
+            if duration is not None:
+                # A pista precede o controle por 2 s no protocolo LR.
+                offset = 2 if trial.time_origin == "target" else 0
+                expected = zero + round((offset + duration) * fs)
+                if abs(expected - limit) > 1:
+                    return exclude("inconsistent_time_origin")
+        elif trial.time_origin == "feedback" and duration is not None:
+            limit = min(limit, round((duration - trial.tmin) * fs))
+        else:
+            return exclude("missing_result_index")
+
+    x = _samples(trial, config.window_s, limit)
+    if x is None:
         return exclude("short_trial")
     if config.baseline_s is not None:
-        baseline = _samples(trial, config.baseline_s)
+        baseline = _samples(trial, config.baseline_s, limit)
         if baseline is None:
             return exclude("missing_baseline")
         x = x - baseline.mean(axis=1, keepdims=True)
 
-    fs = trial.info["sfreq"]
     target = config.sampling_hz or fs
     requested = config.channels or trial.info.ch_names
     if set(requested) - set(trial.info.ch_names):

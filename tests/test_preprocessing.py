@@ -14,7 +14,7 @@ def trial():
     info = mne.create_info(names, 1000, "eeg")
     info.set_montage("colin27_1020")
     x = np.random.default_rng(42).normal(size=(len(names), 4000)) * 1e-6
-    return Trial("stieger", "1", 1, "1", 1, "LR", 2, 0, x, info, -1, "feedback")
+    return Trial("stieger", "1", 1, "1", 1, "LR", 2, 0, x, info, -1, "feedback", metadata={"triallength": 3.0})
 
 
 def test_fixed_montage_and_filter_isolation(trial):

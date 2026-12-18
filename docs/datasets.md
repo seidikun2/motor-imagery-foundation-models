@@ -94,9 +94,22 @@ não identifica o evento físico. Sem perfil, o zero permanece desconhecido. Com
 comando exige `--time-origin target` ou `--time-origin feedback` após verificação
 independente. A opção nomeia o zero existente, sem deslocar o sinal. A janela
 é relativa a esse zero. Não compare períodos ancorados em eventos distintos.
-O fim deve caber no vetor e, por precaução, não exceder `triallength` quando
-disponível. Confirme a referência dessa duração e o viés de rejeição de
-tentativas rápidas antes de interpretar os resultados.
+O índice MATLAB `resultind` começa em 1. O relatório calcula
+`result_time_s = (resultind - 1 - zero_sample) / SRATE` e, quando há duração,
+`control_offset_s = result_time_s - triallength`. Confira a distribuição desse
+deslocamento em cada sessão LR. Um deslocamento de 2 s é compatível com zero
+na apresentação do alvo e dois segundos de pista antes do controle. Um
+deslocamento de 0 s é compatível com zero no início do controle. A relação
+aritmética sozinha não identifica o estímulo físico.
+
+Com perfil, a janela e a baseline têm fim exclusivo e devem caber no sinal
+antes da amostra do resultado. O leitor aceita diferença de uma amostra entre
+o marcador e o fim previsto pela duração mais o deslocamento declarado.
+Divergências geram `inconsistent_time_origin`. Um índice inválido gera
+`invalid_result_index`. Na ausência do índice, só se usa a duração isolada
+se o zero for `feedback`. Nos demais casos registra-se `missing_result_index`.
+Uma tentativa de controle rápido pode conter a janela de pista inteira.
+Não filtre tentativas com base no sucesso ou em códigos de desfecho ausentes.
 
 ## Pré-processamento opcional
 

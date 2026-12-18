@@ -154,3 +154,34 @@ def test_invalid_ms_clock(tmp_path, session, error):
     savemat(path, {"BCI": session})
     with pytest.raises(ValueError, match="tentativa 1.*SRATE=200"):
         next(read_stieger(path, 1, 1))
+
+
+def test_target_clock_keeps_fast_trials_without_result_samples(tmp_path, session):
+    from dataclasses import replace
+
+    from motor_imagery.preprocessing import Preprocessing, prepare
+
+    for key in ("TrialData", "data", "time"):
+        session[key] = session[key][:1]
+    session["SRATE"] = 1000
+    session["TrialData"][0].update(triallength=0.36, resultind=4361)
+    session["time"][0] = np.arange(-2000, 3361)
+    session["data"][0] = np.tile(np.arange(5361), (3, 1))
+    session["chaninfo"]["noisechan"] = []
+    path = tmp_path / "fast.mat"
+    savemat(path, {"BCI": session})
+    trial, = read_stieger(path, 1, 1, time_origin="target")
+    assert trial.metadata["result_time_s"] == 2.36
+    assert trial.metadata["control_offset_s"] == 2
+    cue = prepare(trial, Preprocessing())
+    assert cue.data.shape == (2, 1500)
+    assert cue.data[0, -1] == pytest.approx(3999e-6)
+    exact = prepare(trial, Preprocessing(window_s=(0.5, 2.36)))
+    assert exact.data[0, -1] == pytest.approx(4359e-6)
+    late = prepare(trial, Preprocessing(window_s=(0.5, 2.361)))
+    assert late.exclusions == ("short_trial",)
+    wrong = prepare(replace(trial, time_origin="feedback"), Preprocessing())
+    assert wrong.exclusions == ("inconsistent_time_origin",)
+    for result, reason in [(None, "missing_result_index"), (6000, "invalid_result_index")]:
+        altered = replace(trial, metadata={"triallength": 0.36, "resultind": result})
+        assert prepare(altered, Preprocessing()).exclusions == (reason,)

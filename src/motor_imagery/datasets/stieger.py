@@ -116,6 +116,13 @@ def read_stieger(path, subject, session, *, time_origin="unknown"):
             reasons.append("artifact")
         if not np.isfinite(eeg[picks]).all():
             reasons.append("nonfinite")
+        # resultind é um índice MATLAB. O instante é relativo ao zero do MAT.
+        result = fields.get("resultind")
+        if isinstance(result, (float, int)) and int(result) == result and zero_sample < result <= time.size:
+            elapsed = (int(result) - 1 - zero_sample) / sfreq
+            fields["result_time_s"] = elapsed
+            if fields.get("triallength") is not None:
+                fields["control_offset_s"] = round(elapsed - fields["triallength"], 9)
         yield Trial(
             dataset="stieger", subject=str(subject), session=int(session),
             run=str(fields["runnumber"]), trial=index,
