@@ -1,0 +1,163 @@
+"""Read WAP recordings selected through a local final_master.csv."""
+
+import csv
+import re
+from datetime import datetime
+from pathlib import Path
+
+import mne
+import numpy as np
+
+from .core import Trial
+
+
+def _recordings(master, subject, condition, sessions):
+    requested = list(sessions)
+    if not requested or any(type(s) is not int or s < 1 for s in requested):
+        raise ValueError("sessions must contain positive integers")
+    if len(set(requested)) != len(requested):
+        raise ValueError("duplicate session")
+    with master.open(encoding="utf-8-sig", newline="") as stream:
+        table = csv.DictReader(stream)
+        required = {"subject", "type", "full_date", "recording_id"}
+        if not required.issubset(table.fieldnames or ()):
+            raise ValueError("missing WAP master columns")
+        rows = [r for r in table if r["subject"] == subject and r["type"] == condition]
+
+    # Date ranks use all recordings for this subject and condition before selection.
+    for row in rows:
+        row["day"] = datetime.fromisoformat(row["full_date"] or "").date()
+    days = sorted({row["day"] for row in rows})
+    if max(requested) > len(days):
+        raise ValueError("no WAP recordings for requested subject, condition or session")
+
+    files, runs, recordings = set(), set(), []
+    for row in rows:
+        session = days.index(row["day"]) + 1
+        if session not in requested:
+            continue
+        run = (row["recording_id"] or "").strip()
+        if not run or (session, run) in runs:
+            raise ValueError("missing or duplicate recording_id within session")
+        runs.add((session, run))
+        for column in ("final_repaired_file", "repaired_file", "gdf_file"):
+            value = (row.get(column) or "").strip()
+            if value:
+                break
+        else:
+            raise ValueError("missing WAP recording path")
+        path = (master.parent / Path(value).expanduser()).resolve(strict=True)
+        stat = path.stat()
+        key = (stat.st_dev, stat.st_ino)
+        if key in files:
+            raise ValueError("duplicate WAP recording file")
+        files.add(key)
+        metadata = {
+            "session_nb": row.get("session_nb") or None,
+            "full_date": row["full_date"],
+            "recording_id": run,
+            "source_column": column,
+        }
+        recordings.append((session, path, metadata))
+    return sorted(recordings, key=lambda item: item[0])
+
+
+def _open(path):
+    if path.name.lower().endswith((".fif", ".fif.gz")):
+        return mne.io.read_raw_fif(path, preload=False, verbose=False)
+    if path.suffix.lower() == ".gdf":
+        return mne.io.read_raw_gdf(path, preload=False, verbose=False)
+    raise ValueError("expected FIF or GDF recording")
+
+
+def _cue(description):
+    match = re.search(r"(?<!\d)(769|770)\s*$", description)
+    return int(match[1]) if match else None
+
+
+def _segments(raw, interval):
+    fs = float(raw.info["sfreq"])
+    start_s, stop_s = interval
+    if not np.isfinite(interval).all() or stop_s <= start_s:
+        raise ValueError("invalid WAP interval")
+    left, right = round(start_s * fs), round(stop_s * fs)
+    if left >= right:
+        raise ValueError("empty WAP interval")
+    picks = mne.pick_types(raw.info, meg=False, eeg=True, exclude=[])
+    if not len(picks):
+        raise ValueError("no EEG channels")
+    info = mne.pick_info(raw.info, picks)
+    names = {name.strip().casefold() for name in info.ch_names}
+    if "" in names or len(names) != len(picks):
+        raise ValueError("empty or duplicate EEG channels")
+    if not set(info.ch_names).difference(info["bads"]):
+        raise ValueError("all EEG channels marked bad")
+    events, _ = mne.events_from_annotations(raw, event_id=_cue, verbose=False)
+    if not len(events):
+        raise ValueError("no WAP cues 769/770")
+    samples = events[:, 0] - raw.first_samp
+    if np.any(np.diff(samples) <= 0):
+        raise ValueError("duplicate or unordered WAP cues")
+
+    # BAD annotations include zero-duration cuts such as MNE's BAD boundary.
+    bad = []
+    for annotation in raw.annotations:
+        if annotation["description"].casefold().startswith("bad"):
+            onset = annotation["onset"] - raw.first_time
+            bad.append((round(onset * fs), round((onset + annotation["duration"]) * fs)))
+
+    last_stop = 0
+    for i, sample in enumerate(samples):
+        start, stop = int(sample + left), int(sample + right)
+        reasons = []
+        if start < 0 or stop > raw.n_times:
+            reasons.append("incomplete")
+        if i + 1 < len(samples) and stop > samples[i + 1]:
+            reasons.append("next_cue")
+        if i and start <= samples[i - 1]:
+            reasons.append("previous_cue")
+        if 0 <= start < last_stop:
+            reasons.append("overlap")
+        if any(a < stop and b > start for a, b in bad):
+            reasons.append("bad_annotation")
+        data = None
+        if not reasons:
+            data = raw.get_data(picks=picks, start=start, stop=stop)
+            if not np.isfinite(data).all():
+                reasons.append("nonfinite")
+                data = None
+            else:
+                last_stop = stop
+        yield int(events[i, 0]), int(events[i, 2]), info, left / fs, data, tuple(reasons)
+
+
+def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0)):
+    """Yield WAP trials in date order, including exclusions with data=None.
+
+    Sessions are 1-based ranks of unique ISO calendar dates per subject and
+    condition. The run is recording_id and trial is the absolute MNE sample
+    of the 769/770 annotation. The interval in seconds is half-open, rounded
+    to samples. Original EEG channels, bad flags, positions and volts are
+    retained. No filters, rereferencing or repairs are applied.
+
+    Metadata retains literal session_nb (if available), full_date, recording_id,
+    source_column, source_format, event_sample and header frequencies in Hz.
+    No acquisition rate prior to any repair is inferred from processed files.
+    """
+    master = Path(master).expanduser()
+    for session, path, metadata in _recordings(master, str(subject), condition, sessions):
+        with _open(path) as raw:
+            metadata.update(
+                source_format="gdf" if path.suffix.lower() == ".gdf" else "fif",
+                sfreq_hz=float(raw.info["sfreq"]),
+                highpass_hz=raw.info["highpass"],
+                lowpass_hz=raw.info["lowpass"],
+            )
+            for sample, code, info, tmin, data, reasons in _segments(raw, interval):
+                yield Trial(
+                    dataset="wap", subject=str(subject), session=session,
+                    run=metadata["recording_id"], trial=sample,
+                    condition=condition, event=code, label=int(code == 770),
+                    data=data, info=info.copy(), tmin=tmin, time_origin="annotation",
+                    exclusions=reasons, metadata={**metadata, "event_sample": sample},
+                )

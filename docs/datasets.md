@@ -1,0 +1,152 @@
+# Etapa 2 · Carregamento e validação
+
+Execute na raiz do projeto após `uv sync --locked`. Os comandos abaixo
+processam uma pessoa de cada vez e exigem sessões explícitas. Substitua os
+identificadores de exemplo pelos existentes nos seus arquivos. Nenhum dado
+real foi usado nos testes. O esquema parte do [protótipo](prototipo.md) e da
+[documentação consultada](stieger.md). Valide-o em uma sessão antes de ampliar.
+
+## Primeira auditoria sem filtros
+
+Crie `configs/local.yaml` (ignorado pelo Git). Basta informar o caminho da
+fonte que será usada. Caminhos relativos partem do diretório de execução.
+
+```yaml
+wap_master: data/wap/final_master.csv
+stieger_root: data/stieger
+```
+
+```bash
+uv run --locked python -m motor_imagery.datasets wap --subject 01 --sessions 1 --condition Trn1 --output results/wap-check
+uv run --locked python -m motor_imagery.datasets stieger --subject 1 --sessions 1 --output results/stieger-check
+```
+
+Também é possível passar `--master` no WAP ou `--directory` no Stieger.
+Cada saída deve ser nova. Guarde **todos os relatórios em área privada**.
+O arquivo `trials.jsonl` contém uma linha por tentativa, inclusive excluídas,
+identificadores, canais, eventos, duração disponível, desfechos disponíveis e
+motivos de exclusão. Não grava as amostras de EEG. A chave segue a ordem
+dataset, pessoa, condição, sessão, run, tentativa. Os tempos são em segundos,
+as frequências em Hz, EEG em volts. A classe 0 significa esquerda e 1 direita.
+
+`summary.json` registra totais, classes incluídas, motivos, perfil, versões,
+tempo e commit disponível (alterações locais não estão no commit). Motivos
+podem coexistir. O total excluído conta tentativas únicas. Sem resumo, considere
+a execução incompleta. Uma sessão sem tentativas válidas retorna erro mesmo
+com resumo. Uma sessão monoclasse gera aviso. Confira também canais sem posição
+(`positioned_channels`), rejeições por alvo e desfecho, taxa de amostragem,
+referência e filtros já aplicados antes de escolher o perfil.
+
+### WAP
+
+- CSV UTF-8 com `subject` literal, `type`, `full_date` ISO e `recording_id`.
+  Usa o primeiro caminho preenchido entre `final_repaired_file`, `repaired_file`
+  e `gdf_file`. Caminhos relativos de cada gravação partem da pasta do CSV.
+  Confirme que não houve mistura de arquivos reparados e originais.
+- Sessão 1 é o primeiro dia disponível por pessoa e condição. Registros do
+  mesmo dia são runs distintos. O valor original de `session_nb`, se presente,
+  fica nos metadados. Verifique se a regra por dia e o uso de `recording_id`
+  como run correspondem ao protocolo. Avalie BarTrn1 separadamente de Trn1.
+- O leitor usa anotações terminadas nos códigos 769 e 770 e preserva a amostra
+  absoluta do evento. Sem perfil, extrai [−0,5, 2) s para inspeção. Verifica
+  bordas, sobreposição, outros cues, anotações BAD e amostras não finitas.
+  Retém os canais que o MNE identifica como EEG, inclusive marcações de ruins,
+  sem truncar em 16 ou inventar posições. Confira tipos, EOG e mapa da touca.
+  A frequência do FIF pode ser posterior ao reparo. O suporte GDF depende de
+  anotações legíveis pelo MNE e ainda não foi verificado com uma gravação.
+
+### Stieger
+
+Para baixar apenas a sessão selecionada, acrescente `--download`.
+
+```bash
+uv run --locked python -m motor_imagery.datasets stieger --subject 1 --sessions 1 --download --output results/stieger-download
+```
+
+O nome esperado é `S1_Session_1.mat`. O manifesto ao lado do arquivo fixa
+a versão observada no Figshare. A transferência usa `.part` e HTTP Range.
+Após interrupção, use a mesma pasta de dados e uma **nova** saída. Se o
+servidor ignorar Range, apenas o temporário será reiniciado. A publicação
+por hard link exige suporte do sistema de arquivos. Tamanho e MD5 são
+verificados inclusive ao reutilizar arquivos com manifesto. Arquivos locais
+sem manifesto são aceitos offline como `figshare_verified=false`. Use
+`--download` para conferir um arquivo manual com o Figshare. Um original
+inconsistente gera erro e permanece intacto. Use outra pasta para uma nova versão.
+
+O leitor usa SciPy e mantém um MAT por vez em memória. Espera estrutura BCI
+com células de sinal e tempo, TrialData, chaninfo e SRATE. MAT v7.3/HDF5
+não é atendido por esse leitor. Segue o MOABB para converter µV em V e
+identificar EEG pela montagem estimada colin27_1005. Preserva nomes originais
+e índices MATLAB de canais ruidosos. Confirme unidades e canais descartados.
+A tarefa candidata é `tasknumber=1`, alvo 2 esquerda e 1 direita. A posição
+no MAT antes de exclusões identifica a tentativa. Artefatos, outras tarefas,
+alvos LR inválidos e sinais não finitos ficam no relatório. Escalares originais
+de TrialData são preservados sem converter códigos desconhecidos em acerto,
+erro ou timeout. O resultado não define a classe nem seleciona tentativas.
+
+O vetor temporal deve começar em −2 s com passo 1/SRATE. Isso não identifica
+o evento físico. Sem perfil, o zero permanece desconhecido. Com perfil, o
+comando exige `--time-origin target` ou `--time-origin feedback` após verificação
+independente. A opção nomeia o zero existente, sem deslocar o sinal. A janela
+é relativa a esse zero. Não compare períodos ancorados em eventos distintos.
+O fim deve caber no vetor e, por precaução, não exceder `triallength` quando
+disponível. Confirme a referência dessa duração e o viés de rejeição de
+tentativas rápidas antes de interpretar os resultados.
+
+## Pré-processamento opcional
+
+```bash
+uv run --locked python -m motor_imagery.datasets wap --subject 01 --sessions 1 2 --profile configs/conventional.yaml --output results/wap-filtered
+```
+
+Somente `--profile` ativa o perfil. Os YAMLs default, wap e stieger são notas
+de planejamento. Ajuste uma cópia local do [perfil convencional](../configs/conventional.yaml).
+O recorte [0,5, 2) s antecede o filtro Butterworth de quarta ordem em fase
+zero e a reamostragem polifásica para 200 Hz. São 300 amostras quando o
+recorte é exato. Há efeitos de borda e o procedimento é offline. A opção
+`baseline_s` subtrai a média de um intervalo nativo antes dos filtros.
+`reject_uv` limita a amplitude pico a pico em µV após a referência. Notch em
+Hz, referência média, baseline e limiar ficam desligados inicialmente.
+Não repita reparos ou filtros do FIF. O perfil é distinto da receita do UBM.
+
+Defina `channels: [C3, Cz, C4]` somente se a montagem tiver sido confirmada.
+A ordem é explícita. Canais ausentes excluem a tentativa. Com `channels: null`
+mantém-se a montagem de cada registro. `bad_channels: reject` exclui uma
+tentativa se algum canal solicitado for ruim. `drop` remove ruins só na
+montagem nativa, preservando o contrato de largura fixa na comum por rejeição.
+`interpolate` usa as posições disponíveis no registro e requer geometria válida.
+Nenhum canal de treino é selecionado observando outras sessões.
+
+## Uso em Python
+
+```python
+from motor_imagery.datasets import read_wap, validated
+from motor_imagery.preprocessing import Preprocessing, prepare
+
+records = read_wap("data/wap/final_master.csv", "01", [1], interval=(0.5, 2))
+for trial in validated(records):
+    processed = prepare(trial, Preprocessing(sampling_hz=200))
+    if not processed.exclusions:
+        print(processed.data.shape, processed.info["sfreq"])
+```
+
+Separe tentativas antes de gerar janelas. Para comparação intrassessão,
+`motor_imagery.datasets.groups.intra_session_splits(keys, labels)` prioriza
+runs completos. Com run único ou runs monoclasse, estratifica tentativas
+únicas e mantém janelas da mesma chave juntas. O segundo caso gera aviso.
+O método não elimina deriva temporal. Use `fit_normalizer(train, "standard")`
+ou `fit_normalizer(train, "robust")` só nas tentativas do treino. A função
+retornada transforma uma tentativa em array adimensional. O modo padrão
+calcula estatísticas incrementais. Mediana e IQR exigem o treino em memória.
+`sliding_windows` usa janelas completas de 1 s e passo de 0,2 s por padrão,
+sem mudar a chave. Não alimente `validated` com janelas repetidas.
+
+## Testes locais independentes de gravações
+
+```bash
+uv run --locked python -m pytest -q tests/test_wap.py tests/test_stieger.py tests/test_download.py tests/test_groups.py tests/test_preprocessing.py
+```
+
+Os testes constroem FIF e MAT sintéticos e simulam as respostas HTTP.
+O acesso ao manifesto público foi recusado pelo proxy desta instância
+(HTTP 403). Falta confrontar os relatórios com os arquivos reais e o protocolo.

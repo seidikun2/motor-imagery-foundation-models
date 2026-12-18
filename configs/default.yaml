@@ -1,0 +1,13 @@
+# Planejamento inicial. Parâmetros sujeitos à validação na etapa 2.
+seed: 42
+conventional:
+  sampling_hz: 200
+  bandpass_hz: [5, 35]
+  windows_s: [[0.5, 2.0], [0.5, 3.75]]
+  sliding_window_s: 1.0
+  stride_s: 0.2
+ubm:
+  size: tiny
+  modality: eeg
+  revision: null
+  frozen: true

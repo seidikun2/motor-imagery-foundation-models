@@ -1,0 +1,7 @@
+# Hipóteses a conferir nos arquivos originais e processados.
+dataset: wap
+verified: false
+candidate_events: {769: left, 770: right}
+candidate_conditions: [Trn1, BarTrn1]
+candidate_processed_hz: 200
+montage: null
