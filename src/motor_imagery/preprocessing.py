@@ -101,9 +101,16 @@ def prepare(trial: Trial, config: Preprocessing) -> Trial:
         return exclude("missing_channel")
     raw = mne.io.RawArray(x.astype(float, copy=True), trial.info.copy(), verbose=False)
     bads = set(raw.info["bads"]).intersection(requested)
+    interpolated = []
     if bads:
         if config.bad_channels == "interpolate":
-            raw.interpolate_bads(verbose=False)
+            if len(raw.ch_names) == len(raw.info["bads"]):
+                return exclude("all_channels_bad")
+            positions = np.array([ch["loc"][:3] for ch in raw.info["chs"]])
+            if not np.isfinite(positions).all() or np.any(np.linalg.norm(positions, axis=1) == 0):
+                return exclude("missing_channel_positions")
+            raw.interpolate_bads(reset_bads=True, verbose=False)
+            interpolated = sorted(bads)
         elif config.bad_channels == "reject" or config.channels is not None:
             return exclude("bad_channel")
         elif len(bads) == len(requested):
@@ -137,7 +144,8 @@ def prepare(trial: Trial, config: Preprocessing) -> Trial:
     start = trial.tmin + round((config.window_s[0] - trial.tmin) * fs) / fs
     result = replace(trial, data=raw.get_data(), info=raw.info, tmin=start,
                      metadata={**trial.metadata, "source_sfreq": fs,
-                               "source_bads": list(trial.info["bads"])})
+                               "source_bads": list(trial.info["bads"]),
+                               "interpolated_channels": interpolated})
     result.validate()
     return result
 

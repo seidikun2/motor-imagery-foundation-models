@@ -135,6 +135,33 @@ montagem nativa, preservando o contrato de largura fixa na comum por rejeição.
 `interpolate` usa as posições disponíveis no registro e requer geometria válida.
 Nenhum canal de treino é selecionado observando outras sessões.
 
+### Canais ruins no Stieger
+
+A lista `BCI.chaninfo.noisechan` vale para a sessão. Com o perfil convencional
+e todos os canais selecionados, um único EEG marcado pode gerar `bad_channel`
+em todas as tentativas LR. Isso não indica artefatos individuais em cada tentativa.
+
+Para investigar a interpolação mantendo as demais escolhas do perfil convencional,
+use o [perfil Stieger](../configs/stieger_interpolate.yaml) em uma saída nova.
+O exemplo pressupõe que o tempo zero foi identificado como a apresentação do alvo.
+
+```bash
+uv run --locked python -m motor_imagery.datasets stieger --subject 1 --sessions 1 --time-origin target --profile configs/stieger_interpolate.yaml --output results/stieger-interpolated-S1
+```
+
+O MNE reconstrói os canais EEG marcados por interpolação espacial com os
+demais sensores da tentativa. Usa a geometria estimada colin27_1005.
+As exclusões por tarefa, artefato e tempo continuam ativas. O procedimento
+não modifica o MAT. `channel_quality` no resumo lista por sessão os canais
+marcados e aqueles interpolados em tentativas incluídas. Consulte também
+`bads` e `interpolated_channels` em cada linha de `trials.jsonl`.
+
+Confira quantos sensores foram reconstruídos e sua distribuição espacial.
+Interpolar preserva as dimensões, mas pode reduzir o posto da covariância e
+alterar mapas espaciais. Se C3, Cz ou C4 forem interpolados, identifique-os
+como estimativas e compare com uma análise de sensibilidade sem esses canais
+antes de interpretar lateralização.
+
 ## Uso em Python
 
 ```python
@@ -162,7 +189,7 @@ sem mudar a chave. Não alimente `validated` com janelas repetidas.
 ## Testes locais independentes de gravações
 
 ```bash
-uv run --locked python -m pytest -q tests/test_wap.py tests/test_stieger.py tests/test_download.py tests/test_groups.py tests/test_preprocessing.py
+uv run --locked python -m pytest -q tests/test_wap.py tests/test_stieger.py tests/test_stieger_interpolation.py tests/test_download.py tests/test_groups.py tests/test_preprocessing.py
 ```
 
 Os testes constroem FIF e MAT sintéticos e simulam as respostas HTTP.

@@ -1,0 +1,10 @@
+# Só aplicar após revisar os filtros anteriores e confirmar o zero temporal.
+window_s: [0.5, 2.0]
+sampling_hz: 200
+bandpass_hz: [5, 35]
+notch_hz: []
+baseline_s: null
+channels: null
+average_reference: false
+bad_channels: interpolate
+reject_uv: null

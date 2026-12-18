@@ -79,3 +79,23 @@ def test_no_accidental_double_processing(trial):
     config = Preprocessing(bandpass_hz=(5, 35))
     with pytest.raises(ValueError, match="already processed"):
         prepare(prepare(trial, config), config)
+
+
+def test_interpolation_requires_donors_and_positions(trial):
+    profile = Preprocessing(bad_channels="interpolate")
+    trial.info["bads"] = trial.info.ch_names.copy()
+    assert prepare(trial, profile).exclusions == ("all_channels_bad",)
+    trial.info["bads"] = ["C3"]
+    trial.info.set_montage(None)
+    assert prepare(trial, profile).exclusions == ("missing_channel_positions",)
+
+
+def test_interpolation_ignores_corrupted_channel(trial):
+    profile = Preprocessing(bad_channels="interpolate")
+    trial.info["bads"] = ["C3"]
+    before = prepare(trial, profile)
+    trial.data[0] = 100
+    after = prepare(trial, profile)
+    np.testing.assert_allclose(before.data, after.data)
+    np.testing.assert_array_equal(after.data[1:], trial.data[1:, 1500:3000])
+    assert after.metadata["interpolated_channels"] == ["C3"]

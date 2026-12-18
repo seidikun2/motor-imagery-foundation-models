@@ -54,6 +54,7 @@ def _row(source, result):
         "key": source.key, "event": source.event, "label": source.label,
         "time_origin": source.time_origin, "source_tmin": source.tmin,
         "source_sfreq": source.info["sfreq"], "source_channels": source.info.ch_names,
+        "interpolated_channels": result.metadata.get("interpolated_channels", []),
         "bads": source.info["bads"], "metadata": source.metadata,
         "exclusions": result.exclusions, "channels": result.info.ch_names,
         "positioned_channels": sum(
@@ -71,10 +72,14 @@ def audit(args, profile):
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     counts = {s: Counter(total=0, included=0, excluded=0, left=0, right=0)
               for s in args.sessions}
+    quality = {s: {"bad_channels": set(), "interpolated_channels": set()} for s in args.sessions}
     with (args.output / "trials.jsonl").open("x") as stream:
         for source in validated(_records(args, profile)):
             result = prepare(source, profile) if profile else source
-            stream.write(json.dumps(_row(source, result), allow_nan=False) + "\n")
+            row = _row(source, result)
+            quality[source.session]["bad_channels"].update(row["bads"])
+            quality[source.session]["interpolated_channels"].update(row["interpolated_channels"])
+            stream.write(json.dumps(row, allow_nan=False) + "\n")
             count = counts[source.session]
             count["total"] += 1
             if result.exclusions:
@@ -96,11 +101,20 @@ def audit(args, profile):
               "dataset": args.dataset, "subject": args.subject, "sessions": counts,
               "profile": asdict(profile) if profile else None,
               "time_origin": args.time_origin if args.dataset == "stieger" else "annotation"}
+    report["channel_quality"] = {
+        session: {name: sorted(values) for name, values in fields.items()}
+        for session, fields in quality.items()
+    }
     with (args.output / "summary.json").open("x") as stream:
         json.dump(report, stream, indent=2, allow_nan=False)
     for session, count in counts.items():
-        print(f"Sessão {session}", dict(count))
-        if not count["left"] or not count["right"]:
+        print(f"Participante {args.subject}, sessão {session}", dict(count))
+        channels = report["channel_quality"][session]
+        print("Canais marcados como ruins", channels["bad_channels"])
+        print("Canais interpolados nas tentativas incluídas", channels["interpolated_channels"])
+        if count["bad_channel"]:
+            print("Confira a política bad_channels do perfil e a montagem antes de repetir.")
+        if count["included"] and (not count["left"] or not count["right"]):
             print("Atenção: faltam classes para avaliação binária nesta sessão.")
     if any(not c["included"] for c in counts.values()):
         raise ValueError("Sessão sem tentativas válidas. Consulte trials.jsonl")
