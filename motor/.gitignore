@@ -1,0 +1,9 @@
+.venv/
+dados/
+resultados*/
+__pycache__/
+*.mat
+*.fif
+*.gdf
+*.csv
+*.npz
