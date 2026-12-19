@@ -89,11 +89,18 @@ Após a instalação, rode os testes da etapa 2 sem dados privados.
 uv run --locked python -m pytest -q tests/test_wap.py tests/test_stieger.py tests/test_download.py tests/test_groups.py tests/test_preprocessing.py
 ```
 
+Para inventariar os GDF originais de todos os participantes WAP, sem depender
+de um CSV anterior, siga o [guia de dados](docs/datasets.md).
+
+```bash
+uv run --locked python -m motor_imagery.datasets.index_wap --root "/caminho/WAP China Data"
+```
+
 Para uma auditoria local sem filtros, adapte os caminhos e identificadores
 de exemplo. O diretório de saída deve ser novo a cada execução.
 
 ```bash
-uv run --locked python -m motor_imagery.datasets wap --master data/wap/final_master.csv --subject 01 --sessions 1 --output results/wap-check
+uv run --locked python -m motor_imagery.datasets wap --master results/wap-index/candidates.csv --subject 01 --sessions 1 --output results/wap-check
 uv run --locked python -m motor_imagery.datasets stieger --directory data/stieger --subject 1 --sessions 1 --output results/stieger-check
 ```
 

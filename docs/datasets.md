@@ -6,6 +6,39 @@ identificadores de exemplo pelos existentes nos seus arquivos. Nenhum dado
 real foi usado nos testes. O esquema parte do [protótipo](prototipo.md) e da
 [documentação consultada](stieger.md). Valide-o em uma sessão antes de ampliar.
 
+## Inventário WAP a partir dos GDF originais
+
+Para percorrer todas as pessoas sem o CSV do projeto anterior, indique a pasta
+que contém as subpastas mensais. Use uma saída nova a cada execução.
+
+```bash
+uv run --locked python -m motor_imagery.datasets.index_wap --root "/caminho/WAP China Data" --output results/wap-index
+```
+
+O comando lê cabeçalhos e anotações com MNE sem pré-carregar os sinais.
+Por exemplo, em `XX 2025-02/02/001XX_BarTr1_2025.02.02_08.01.02.gdf`,
+confere o participante e a data com as informações disponíveis no nome,
+nas pastas e no cabeçalho (data do MNE sem correção de fuso). Mantém
+`BarTr1` e `BarTrn1` separados até confirmar o protocolo. Preserva `001`
+como texto. O identificador provisório de gravação deriva do caminho relativo
+e muda se o arquivo for renomeado.
+
+- `summary.json` agrega eventos numéricos, canais EEG e frequências dos GDF
+  lidos, inclusive os excluídos. Compare `observed_tasks` (condições reconhecidas)
+  com `conditions` (candidatos). Pessoas e sessões contam apenas candidatos.
+  Uma sessão é um dia por pessoa e condição. Motivos podem se sobrepor.
+- `inventory.jsonl` registra caminhos, metadados e problemas por arquivo.
+  Mantenha esse arquivo e o CSV privados.
+- `candidates.csv` só fica disponível ao concluir a varredura. Requer pessoa,
+  data e condição sem conflito, ao menos um canal EEG e um evento 769 ou 770.
+  Links simbólicos e referências repetidas ao mesmo inode ficam de fora.
+  Cópias físicas independentes ainda podem duplicar gravações.
+
+Antes do benchmark, confira os marcadores e a montagem em uma sessão.
+O índice não aplica reparos, exclusões manuais ou decisões do projeto anterior.
+Use `--master results/wap-index/candidates.csv` nos comandos WAP ou aponte
+`wap_master` para esse arquivo no YAML local.
+
 ## Primeira auditoria sem filtros
 
 Crie `configs/local.yaml` (ignorado pelo Git). Basta informar o caminho da
@@ -53,7 +86,7 @@ referência e filtros já aplicados antes de escolher o perfil.
   Retém os canais que o MNE identifica como EEG, inclusive marcações de ruins,
   sem truncar em 16 ou inventar posições. Confira tipos, EOG e mapa da touca.
   A frequência do FIF pode ser posterior ao reparo. O suporte GDF depende de
-  anotações legíveis pelo MNE e ainda não foi verificado com uma gravação.
+  anotações legíveis pelo MNE e foi testado com GDF 1.25 sintético. Falta validar com dados reais do WAP.
 
 ### Stieger
 

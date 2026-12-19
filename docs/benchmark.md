@@ -7,6 +7,15 @@ do repositório, com `uv sync --locked` concluído.
 
 ## WAP primeiro
 
+Para os GDF originais, gere o [inventário WAP](datasets.md) e confira as
+condições, os eventos e a interpretação de cada arquivo como run antes do lote.
+
+```bash
+uv run --locked python -m motor_imagery.benchmark wap --all --master results/wap-index/candidates.csv
+```
+
+Se já tiver um CSV compatível configurado, use a descoberta automática.
+
 ```bash
 uv run --locked python -m motor_imagery.benchmark wap --all
 ```
