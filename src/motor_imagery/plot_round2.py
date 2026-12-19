@@ -1,6 +1,7 @@
-"""Gera a figura WAP em PNG e PDF usando apenas o relatório da segunda rodada."""
+"""Gera a figura MI-12 em PNG e PDF usando apenas o relatório da segunda rodada."""
 
 import argparse
+import subprocess
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -44,7 +45,7 @@ def render(report):
     def line(x, end, y, c="#b7c8d0", w=.7):
         ax.plot([x, end], [y, y], color=c, lw=w)
 
-    txt(.38, 8.1, f"WAP    /    RODADA 2                 {n} PARTICIPANTES", 11, slate, True)
+    txt(.38, 8.1, f"MI-12    /    RODADA 2                 {n} PARTICIPANTES", 11, slate, True)
     txt(.38, 7.61, "Acurácia balanceada por modelo (%)", 23, ink, True)
     txt(.38, 7.14, "0–1 s após a pista   ·   0,1–75 Hz   ·   Referência média   ·   14 canais   ·   200 Hz", 12, slate)
     for j, title in enumerate(["Intrassessão", "Transferência"]):
@@ -79,15 +80,18 @@ def render(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, nargs="?")
+    parser.add_argument("--open", action="store_true", help="Abrir o PNG no Linux")
     args = parser.parse_args()
     report = args.report or max(Path("results/wap-round2").glob("*/report.zip"), default=None)
     if report is None:
         parser.error("Indique o caminho do report.zip da segunda rodada.")
     fig = render(report)
     for ext in ("pdf", "png"):
-        path = report.with_name(f"WAP-modelos.{ext}")
+        path = report.with_name(f"MI-12-modelos.{ext}")
         fig.savefig(path, dpi=320)
         print(path.resolve())
+    if args.open:
+        subprocess.run(["xdg-open", str(report.with_name("MI-12-modelos.png").resolve())], check=True)
 
 
 if __name__ == "__main__":
