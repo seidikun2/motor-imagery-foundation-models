@@ -244,11 +244,16 @@ def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0
             )
             if metadata["source_format"] == "gdf":
                 _apply_template(raw, metadata)
+            markers = np.array([a["onset"] - raw.first_time for a in raw.annotations
+                                if a["description"] == "781"])
             for sample, code, info, tmin, data, reasons in _segments(raw, interval):
+                cue = (sample - raw.first_samp) / raw.info["sfreq"]
+                index = np.searchsorted(markers, cue)
+                delay = float(markers[index] - cue) if index < len(markers) else None
                 yield Trial(
                     dataset="wap", subject=str(subject), session=session,
                     run=metadata["recording_id"], trial=sample,
                     condition=condition, event=code, label=int(code == 770),
                     data=data, info=info.copy(), tmin=tmin, time_origin="annotation",
-                    exclusions=reasons, metadata={**metadata, "event_sample": sample},
+                    exclusions=reasons, metadata={**metadata, "event_sample": sample, "next_781_s": delay},
                 )

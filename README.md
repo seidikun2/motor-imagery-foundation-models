@@ -5,6 +5,10 @@ comparar métodos convencionais e o Universal Brain Model (UBM), medir a
 generalização entre sessões e investigar a base neurofisiológica dos sinais
 usados na decisão.
 
+**Piloto WAP com UBM Tiny.** Com o índice local pronto, execute
+`uv run --locked python -m motor_imagery.pilot`. O [guia do piloto](docs/pilot.md)
+detalha os pesos, os controles e as comparações em três dias por participante.
+
 **Etapa 3.** O benchmark local executa oito classificadores convencionais
 para todos os participantes, uma sessão de cada vez. Priorize o WAP.
 Confira a origem dos dados e filtros do reparo antes de interpretar resultados.
