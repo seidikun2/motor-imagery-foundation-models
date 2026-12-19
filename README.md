@@ -5,6 +5,14 @@ comparar métodos convencionais e o Universal Brain Model (UBM), medir a
 generalização entre sessões e investigar a base neurofisiológica dos sinais
 usados na decisão.
 
+**Segundo benchmark integrado WAP.** Para executar todas as análises a partir
+do índice local do piloto, use o comando abaixo. A [documentação da rodada](docs/round2.md)
+descreve seleção de dias, retomada e relatório agregado.
+
+```bash
+uv run --locked python -m motor_imagery.round2
+```
+
 **Piloto WAP com UBM Tiny.** Com o índice local pronto, execute
 `uv run --locked python -m motor_imagery.pilot`. O [guia do piloto](docs/pilot.md)
 detalha os pesos, os controles e as comparações em três dias por participante.
