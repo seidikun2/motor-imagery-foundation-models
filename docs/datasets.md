@@ -291,3 +291,24 @@ A escala em µV depende da calibração. Confira os perfis de unidades declarada
 (4275 para µV, 4274 para mV, 512 adimensional, 0 desconhecido) e valide os
 ganhos com a configuração de aquisição antes de aplicar qualquer correção.
 Nenhum sinal é reescalado ou rejeitado. Erros detalhados permanecem locais.
+
+### Inspecionar uma gravação GDF 1.x em uV
+
+```bash
+uv run --locked python -m motor_imagery.datasets.inspect_wap "/caminho/gravação.gdf"
+```
+
+O comando espera canais com a mesma taxa e formato. Em uma pasta nova
+`results/wap-signal` (ou `--output`), salva `summary.json`, `signal.png` e
+`signal.pdf`. Mantenha os gráficos privados, pois mostram traçados reais.
+O resumo omite data, caminho, identificador e texto livre do cabeçalho.
+
+O diagnóstico compara a conversão linear dos valores digitais para µV com o
+MNE e conta amostras nos limites declarados ou além deles. Concordância entre
+leitores não confirma o ganho físico do amplificador. Os gráficos mostram a
+primeira janela válida centrada por canal, com escalas independentes por
+painel. A filtragem por janela usa Butterworth de ordem 4, fase zero, 5–35 Hz,
+sem reamostragem. O espectro de Welch usa janelas originais de 0,5 a 2 s
+após a pista, segmentos de 1 s e potência média entre tentativas válidas.
+A potência abaixo de 5 Hz exclui a média removida de cada segmento.
+As séries de horários dos marcadores permitem conferir a ordem de eventos.

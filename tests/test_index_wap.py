@@ -108,3 +108,18 @@ def test_check_wap_units_and_flat(tmp_path):
     assert trn["channels"]["FC1"]["active_p50_p95"] is None
     assert trn["channels"]["FCz"]["ptp_ge_1000_uv"] == 1
     assert trn["median_channel_ptp_p50_p95"] == [10, 10]
+
+
+def test_signal_inspection(tmp_path):
+    from motor_imagery.datasets.inspect_wap import inspect
+    source = tmp_path / "private.gdf"
+    _write_gdf(source)
+    output = tmp_path / "report"
+    report = inspect(source, output)
+    assert report["valid"] == 2
+    assert all(c["matches"] for c in report["calibration"]["channels"])
+    assert report["calibration"]["channels"][0]["digital"] == [-32768, 32767]
+    assert report["calibration"]["channels"][1]["observed_digital"] == [200, 2399]
+    assert report["trials"][0]["cue_s"] == 1
+    assert "private" not in (output / "summary.json").read_text()
+    assert (output / "signal.png").stat().st_size > 1000
