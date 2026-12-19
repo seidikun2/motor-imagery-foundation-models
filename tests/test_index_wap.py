@@ -82,3 +82,29 @@ def test_folder_day_and_two_task_spellings(tmp_path):
     assert report["subjects"] == 1 and report["files_with_lr_events"] == 4
     assert _identify(Path("XX 2025-01/09/002XX_Trn2.gdf"), "") == (
         "XX", "Trn2", "2025-01-09", [])
+
+
+def test_check_wap_units_and_flat(tmp_path):
+    from motor_imagery.datasets.check_wap import header_units, summarize
+    from motor_imagery.datasets.wap import WAP_CHANNELS
+
+    gdf = tmp_path / "example.gdf"
+    _write_gdf(gdf)
+    assert header_units(gdf) == {"uV": 2}
+    gdf.write_bytes(b"GDF 2.20" + bytes(244) + struct.pack("<HH", 16, 0)
+                    + bytes(102 * 16) + struct.pack("<H", 4275) * 16)
+    master = tmp_path / "master.csv"
+    master.write_text("recording_id,gdf_file\nr,example.gdf\n")
+    row = dict(key=["wap", "private", "Trn1", 1, "r", 1], channels=WAP_CHANNELS,
+               exclusions=[], metrics={"ptp_uv": [0, 1000] + [10] * 14})
+    quality = tmp_path / "quality.jsonl"
+    quality.write_text(json.dumps(row) + "\n" + json.dumps(dict(session=["private", "Trn1", 2],
+                                                              error="private")))
+    report = summarize(quality, master)
+    assert report["header_profiles"] == {"16x code_4275": 1}
+    assert "private" not in json.dumps(report)
+    trn = report["conditions"]["Trn1"]
+    assert trn["flat_count_histogram"] == {1: 1}
+    assert trn["channels"]["FC1"]["active_p50_p95"] is None
+    assert trn["channels"]["FCz"]["ptp_ge_1000_uv"] == 1
+    assert trn["median_channel_ptp_p50_p95"] == [10, 10]

@@ -270,3 +270,24 @@ uv run --locked python -m pytest -q tests/test_wap.py tests/test_stieger.py test
 Os testes constroem FIF e MAT sintéticos e simulam as respostas HTTP.
 O acesso ao manifesto público foi recusado pelo proxy desta instância
 (HTTP 403). Falta confrontar os relatórios com os arquivos reais e o protocolo.
+
+### Conferir escala e canais constantes após a auditoria WAP
+
+```bash
+uv run --locked python -m motor_imagery.datasets.check_wap
+```
+
+O comando reutiliza `results/wap-quality/quality.jsonl` e o índice original
+`results/wap-index/candidates.csv`. Lê apenas campos do cabeçalho GDF para as
+gravações representadas por tentativas e cria `results/wap-quality/check.json`
+sem substituir arquivos existentes. Para outros caminhos use `--quality`,
+`--master` e `--output`. Requer o índice GDF com identificadores únicos e o
+template de 16 canais na ordem do protocolo.
+
+O histograma conta janelas pelo número de canais constantes. Os percentis
+por canal usam apenas amplitudes pico a pico positivas. A mediana entre
+canais inclui os constantes. A contagem a partir de 1.000 µV é descritiva.
+A escala em µV depende da calibração. Confira os perfis de unidades declaradas
+(4275 para µV, 4274 para mV, 512 adimensional, 0 desconhecido) e valide os
+ganhos com a configuração de aquisição antes de aplicar qualquer correção.
+Nenhum sinal é reescalado ou rejeitado. Erros detalhados permanecem locais.
