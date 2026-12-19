@@ -16,8 +16,8 @@ import torch
 from .tiny import _positions
 
 
-def _forward(encoder, batch, positions):
-    """Capture both intermediate layers in one pass, including internal sub-batches."""
+def _forward(encoder, batch, positions, *, depth=12, width=192, blocks=(3, 6)):
+    """Capture requested intermediate layers in one pass, including internal sub-batches."""
     if not np.isfinite(batch).all():
         raise ValueError("Nonfinite EEG")
     low, center, high = np.percentile(batch, [25, 50, 75], axis=-1, keepdims=True)
@@ -25,9 +25,9 @@ def _forward(encoder, batch, positions):
         raise ValueError("Zero channel IQR")
     scaled = np.clip((batch - center) / (high - low), -20, 20)
     layers = list(encoder.model.encoder.layers.values())
-    if len(layers) != 12 or encoder.time_patch_size != 100 or encoder.spatial_patch_size != 1:
-        raise ValueError("Expected Tiny with one EEG channel per 100-sample patch")
-    captured = {3: [], 6: []}
+    if len(layers) != depth or encoder.time_patch_size != 100 or encoder.spatial_patch_size != 1:
+        raise ValueError("Unexpected UBM depth or EEG patch shape")
+    captured = {index: [] for index in blocks}
     with ExitStack() as stack:
         for index, parts in captured.items():
             handle = layers[index - 1].register_forward_hook(
@@ -43,12 +43,12 @@ def _forward(encoder, batch, positions):
     outputs = {}
     for index, parts in captured.items():
         packed = torch.cat(parts, dim=1)
-        if packed.shape != (1, len(batch) * n_packed, 192):
-            raise ValueError("Incomplete or unexpected Tiny packed tokens")
-        outputs[index] = packed.reshape(len(batch), n_packed, 192)[:, :n_tokens]
-    if final.shape != (len(batch), n_tokens, 192):
-        raise ValueError("Unexpected Tiny final token layout")
-    outputs[12] = final
+        if packed.shape != (1, len(batch) * n_packed, width):
+            raise ValueError("Incomplete or unexpected UBM packed tokens")
+        outputs[index] = packed.reshape(len(batch), n_packed, width)[:, :n_tokens]
+    if final.shape != (len(batch), n_tokens, width):
+        raise ValueError("Unexpected UBM final token layout")
+    outputs[depth] = final
     return outputs
 
 

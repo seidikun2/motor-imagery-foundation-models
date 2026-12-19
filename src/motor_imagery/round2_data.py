@@ -94,21 +94,29 @@ def transform(records, window, band, reference):
     feedback_overlap indica exposição potencial após o início 781. Não há
     inferência de fim do feedback. Sem marcador, a exposição é desconhecida.
     """
-    if window not in WINDOWS or band not in BANDS or reference not in REFERENCES:
-        raise ValueError("Unknown window, band or reference")
+    if window not in WINDOWS:
+        raise ValueError("Unknown window")
+    return transform_interval(records, WINDOWS[window], band, reference)
+
+
+def transform_interval(records, interval, band, reference):
+    """Apply the same isolated-window pipeline to cue- or marker-aligned data."""
+    if band not in BANDS or reference not in REFERENCES:
+        raise ValueError("Unknown band or reference")
     if not records:
         return [], []
-    start, stop = WINDOWS[window]
+    start, stop = interval
     limits = tuple(map(float, band.split("-")))
     ledger, batches = [], defaultdict(list)
     for t in validated(records):
         reasons, bads = _quality(t, start, stop, limits[1])
-        marker = t.metadata.get("next_781_s")
-        if marker is not None:
-            marker = float(marker)
+        delay = t.metadata.get("next_781_s")
+        if delay is not None:
+            delay = float(delay)
+        marker = 0.0 if delay is not None and t.time_origin == "781" else delay
         ledger.append(dict(
             key=t.key, label=t.label, exclusions=list(reasons), interpolated=list(bads),
-            next_781_s=marker, feedback_overlap=None if marker is None else marker < stop,
+            next_781_s=delay, feedback_overlap=None if marker is None else marker < stop,
             marker_in_window=None if marker is None else start <= marker < stop,
         ))
         if not reasons:

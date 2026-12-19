@@ -163,7 +163,33 @@ def _cue(description):
     return int(match[1]) if match else None
 
 
+def _timing(raw, samples):
+    """Match 781 locally in sample coordinates, without borrowing from another trial."""
+    ends = set(samples)
+    markers = []
+    for annotation in raw.annotations:
+        desc = annotation["description"]
+        sample = round((annotation["onset"] - raw.first_time) * raw.info["sfreq"])
+        if re.search(r"(?<!\d)781\s*$", desc):
+            markers.append(sample)
+        elif re.search(r"(?<!\d)(768|800)\s*$", desc) or desc.casefold() == "bad boundary":
+            ends.add(sample)
+    ends = np.array(sorted(ends))
+    markers = np.array(sorted(markers))
+    for sample in samples:
+        index = ends.searchsorted(sample, side="right")
+        limit = int(ends[index]) if index < len(ends) else raw.n_times
+        local = markers[markers.searchsorted(sample, side="right"):markers.searchsorted(limit)]
+        shift = int(local[0] - sample) if len(local) == 1 else None
+        yield shift, limit, len(local)
+
+
 def _segments(raw, interval):
+    for segment in _read_segments(raw, interval, None):
+        yield segment[:-1]
+
+
+def _read_segments(raw, interval, anchor):
     fs = float(raw.info["sfreq"])
     start_s, stop_s = interval
     if not np.isfinite(interval).all() or stop_s <= start_s:
@@ -194,10 +220,23 @@ def _segments(raw, interval):
             onset = annotation["onset"] - raw.first_time
             bad.append((round(onset * fs), round((onset + annotation["duration"]) * fs)))
 
+    timing = _timing(raw, samples) if anchor else None
     last_stop = 0
     for i, sample in enumerate(samples):
-        start, stop = int(sample + left), int(sample + right)
+        origin = int(sample)
         reasons = []
+        delay = None
+        if timing is not None:
+            shift, limit, count = next(timing)
+            if shift is not None:
+                delay = shift / fs
+                if anchor == "781":
+                    origin += shift
+            elif anchor == "781":
+                reasons.append("ambiguous_781" if count else "missing_781")
+            if origin + right > limit and limit < raw.n_times:
+                reasons.append("trial_boundary")
+        start, stop = origin + left, origin + right
         if start < 0 or stop > raw.n_times:
             reasons.append("incomplete")
         if i + 1 < len(samples) and stop > samples[i + 1]:
@@ -216,10 +255,10 @@ def _segments(raw, interval):
                 data = None
             else:
                 last_stop = stop
-        yield int(events[i, 0]), int(events[i, 2]), info, left / fs, data, tuple(reasons)
+        yield int(events[i, 0]), int(events[i, 2]), info, left / fs, data, tuple(reasons), delay
 
 
-def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0)):
+def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0), anchor=None):
     """Yield WAP trials in date order, including exclusions with data=None.
 
     Sessions are 1-based ranks of unique ISO calendar dates per subject and
@@ -231,7 +270,12 @@ def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0
     Metadata retains literal session_nb (if available), full_date, recording_id,
     source_column, source_format, event_sample and header frequencies in Hz.
     No acquisition rate prior to any repair is inferred from processed files.
+    Explicit anchors "cue" and "781" respect trial boundaries. The latter
+    requires a unique 781 strictly after the cue, with tmin relative to 781.
+    In both modes next_781_s is measured from the cue, which remains the key.
     """
+    if anchor not in (None, "cue", "781"):
+        raise ValueError("Invalid trial anchor")
     master = Path(master).expanduser()
     condition = canonical_condition(condition)
     for session, path, metadata in _recordings(master, str(subject), condition, sessions):
@@ -244,16 +288,18 @@ def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0
             )
             if metadata["source_format"] == "gdf":
                 _apply_template(raw, metadata)
-            markers = np.array([a["onset"] - raw.first_time for a in raw.annotations
-                                if a["description"] == "781"])
-            for sample, code, info, tmin, data, reasons in _segments(raw, interval):
-                cue = (sample - raw.first_samp) / raw.info["sfreq"]
-                index = np.searchsorted(markers, cue)
-                delay = float(markers[index] - cue) if index < len(markers) else None
+            if anchor is None:
+                markers = np.array([a["onset"] - raw.first_time for a in raw.annotations
+                                    if a["description"] == "781"])
+            for sample, code, info, tmin, data, reasons, delay in _read_segments(raw, interval, anchor):
+                if anchor is None:
+                    cue = (sample - raw.first_samp) / raw.info["sfreq"]
+                    index = np.searchsorted(markers, cue)
+                    delay = float(markers[index] - cue) if index < len(markers) else None
                 yield Trial(
                     dataset="wap", subject=str(subject), session=session,
                     run=metadata["recording_id"], trial=sample,
                     condition=condition, event=code, label=int(code == 770),
-                    data=data, info=info.copy(), tmin=tmin, time_origin="annotation",
+                    data=data, info=info.copy(), tmin=tmin, time_origin=anchor or "annotation",
                     exclusions=reasons, metadata={**metadata, "event_sample": sample, "next_781_s": delay},
                 )

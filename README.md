@@ -5,6 +5,8 @@ comparar métodos convencionais e o Universal Brain Model (UBM), medir a
 generalização entre sessões e investigar a base neurofisiológica dos sinais
 usados na decisão.
 
+**MI-12 · [Rodada 4](docs/round4.md)** — quatro portes do UBM, múltiplas sementes, LOSO e janelas alinhadas aos eventos. Execute `uv run --locked python -m motor_imagery.round4`.
+
 **MI-12 · [Rodada 3](docs/round3.md)** — transferência entre dias e curvas de calibração. Execute `uv run --locked python -m motor_imagery.round3`.
 
 **Segundo benchmark integrado WAP.** Para executar todas as análises a partir
