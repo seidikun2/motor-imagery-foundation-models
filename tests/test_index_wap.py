@@ -69,9 +69,16 @@ def test_folder_day_and_two_task_spellings(tmp_path):
     _write_gdf(folder / "004XXX_Trn1_2025.02.03_10.01.02.gdf")
     report = scan(root, output)
     assert report["events"] == {"769": 4, "770": 4}
-    assert report["conditions"] == {"BarTrn1": 1, "BarTr1": 1}
+    assert report["conditions"] == {"BarTrn1": 2}
+    assert report["observed_tasks"]["BarTr1"] == 1
+    master = output / "candidates.csv"
+    assert wap_inventory(master, ["BarTr1"]) == [("XXX", "BarTrn1", 1)]
+    trials = list(read_wap(master, "XXX", [1], condition="BarTr1"))
+    assert {t.metadata["original_condition"] for t in trials} == {"BarTr1", "BarTrn1"}
+    assert all(t.metadata["control"] == "closed_loop_bars" for t in trials)
+    assert all(t.condition == "BarTrn1" for t in trials)
     assert report["issues"] == {"subject_conflict": 1, "date_conflict": 1}
-    assert report["sessions"] == report["single_file_sessions"] == 2
+    assert report["sessions"] == 1 and report["single_file_sessions"] == 0
     assert report["subjects"] == 1 and report["files_with_lr_events"] == 4
     assert _identify(Path("XX 2025-01/09/002XX_Trn2.gdf"), "") == (
         "XX", "Trn2", "2025-01-09", [])

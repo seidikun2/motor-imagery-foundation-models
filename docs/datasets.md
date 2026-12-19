@@ -18,8 +18,8 @@ uv run --locked python -m motor_imagery.datasets.index_wap --root "/caminho/WAP 
 O comando lê cabeçalhos e anotações com MNE sem pré-carregar os sinais.
 Por exemplo, em `XX 2025-02/02/001XX_BarTr1_2025.02.02_08.01.02.gdf`,
 confere o participante e a data com as informações disponíveis no nome,
-nas pastas e no cabeçalho (data do MNE sem correção de fuso). Mantém
-`BarTr1` e `BarTrn1` separados até confirmar o protocolo. Preserva `001`
+nas pastas e no cabeçalho (data do MNE sem correção de fuso). Agrupa
+`BarTr1` com `BarTrn1` e guarda a grafia em `original_condition`. Preserva `001`
 como texto. O identificador provisório de gravação deriva do caminho relativo
 e muda se o arquivo for renomeado.
 
@@ -38,6 +38,48 @@ Antes do benchmark, confira os marcadores e a montagem em uma sessão.
 O índice não aplica reparos, exclusões manuais ou decisões do projeto anterior.
 Use `--master results/wap-index/candidates.csv` nos comandos WAP ou aponte
 `wap_master` para esse arquivo no YAML local.
+
+## Protocolo WAP e auditoria em lote
+
+O protocolo confirmado pela equipe usa Trn em malha aberta para calibração.
+Em BarTrn o participante controla barras com o classificador treinado em Trn.
+As condições permanecem separadas. A data comum indica um par candidato.
+Para atribuir uma calibração específica, confira a cronologia e o registro
+do classificador. O número da sessão é relativo a cada condição.
+
+O leitor também agrupa as duas grafias de BarTrn1 nos índices antigos, antes de
+numerar sessões. Não reaproveite números de sessões de análises anteriores à
+unificação sem conferir as datas. BarTrn11 continua separado.
+
+Nos GDF, apenas a sequência exata de Channel 1 até Channel 16 recebe, em ordem,
+os nomes do template de aquisição. O metadado `channel_source` distingue a
+atribuição presumida (`assumed_wap_template`) dos nomes do cabeçalho (`header`).
+
+```text
+FC1 FCz FC2 FCP1h FCP2h C3 C1 Cz C2 C4 CCP1h CCP2h CP1 CPz CP2 Pz
+```
+
+A montagem colin27_1005 fornece posições aproximadas para 14 canais. FCP1h e
+FCP2h ficam sem posição até confirmar coordenadas. As séries temporais são
+preservadas. O template não comprova a posição física em cada aquisição.
+
+Com o CSV em `results/wap-index/candidates.csv`, audite todos os participantes
+em Trn1 e BarTrn1. Para um piloto, acrescente `--sessions 1` e use outra saída.
+
+```bash
+uv run --locked python -m motor_imagery.datasets.audit_wap --output results/wap-quality
+```
+
+O comando mede a janela original [0,5, 2) s após 769/770 sem filtro novo.
+Em `quality.jsonl` ficam as exclusões e, para janelas válidas, amplitude
+pico a pico, desvio padrão, máximo absoluto em µV, canal constante e fração
+de amostras nos extremos locais por canal. Essa fração isolada não comprova
+saturação. As potências em µV² usam Welch com segmentos de 1 s e bandas
+[8, 13), [13, 30), [49, 52) e [59, 62) Hz se disponíveis.
+Nenhum limiar de qualidade exclui épocas automaticamente. O resumo agrega
+as contagens e percentis do maior pico a pico entre canais por janela.
+Sessões com erro são registradas separadamente e não contribuem com janelas.
+Mantenha o arquivo detalhado privado.
 
 ## Primeira auditoria sem filtros
 

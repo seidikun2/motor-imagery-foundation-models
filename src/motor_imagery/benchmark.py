@@ -19,7 +19,7 @@ from threadpoolctl import threadpool_limits
 from .baselines import make_models
 from .datasets import read_stieger, read_wap, validated
 from .datasets.cohort import local_stieger, stieger_subjects
-from .datasets.wap import wap_inventory
+from .datasets.wap import canonical_condition, wap_inventory
 from .evaluation import evaluate
 from .preprocessing import Preprocessing, prepare
 from .reporting import summarize
@@ -73,7 +73,7 @@ def _plan(args):
     if args.dataset == "wap":
         source = _master(args.master or paths.get("wap_master"))
         inventory = wap_inventory(source, args.conditions)
-        if args.conditions and set(args.conditions) - {c for _, c, _ in inventory}:
+        if args.conditions and {canonical_condition(c) for c in args.conditions} - {c for _, c, _ in inventory}:
             raise ValueError("Condição solicitada ausente no master")
         if args.subjects and set(args.subjects) - {s for s, _, _ in inventory}:
             raise ValueError("Participante solicitado ausente no master para as condições selecionadas")

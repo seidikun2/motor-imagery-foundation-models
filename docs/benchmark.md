@@ -29,7 +29,10 @@ da tabela partem da pasta do CSV. Não é necessário mover os FIF.
 O inventário percorre todas as pessoas, condições e datas disponíveis. Preserva
 zeros iniciais do identificador. Cada par pessoa e condição tem sua própria
 numeração cronológica de sessões, iniciada em 1. Cada `recording_id` é tratado
-como run. Não se misturam Trn1 e BarTrn1. Confirme se todos os tipos do master
+como run. Trn1 (malha aberta) e BarTrn1 (controle das barras com classificador
+treinado em Trn) são avaliados separadamente. BarTr1 é alias de BarTrn1.
+O benchmark intrassessão não reproduz o classificador online nem mede
+transferência de Trn para BarTrn. Confirme se todos os tipos do master
 representam imagética manual. Para restringir o lote a condições específicas:
 
 ```bash

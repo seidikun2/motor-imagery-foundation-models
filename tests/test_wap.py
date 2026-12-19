@@ -170,3 +170,57 @@ def test_inventory_rejects_reused_files_across_groups(tmp_path, person, conditio
         wap_inventory(master)
     if condition == "Other":
         assert wap_inventory(master, ["Trn1"]) == [("01", "Trn1", 1)]
+
+
+def test_old_index_alias_and_template(tmp_path, monkeypatch):
+    from motor_imagery.datasets import wap
+
+    names = [f"Channel {n}" for n in range(1, 17)]
+    data = np.arange(16)[:, None] * np.ones((16, 800)) * 1e-6
+
+    def opener(path):
+        raw = mne.io.RawArray(data, mne.create_info(names, 200, "eeg"), verbose=False)
+        raw.info["bads"] = ["Channel 6"]
+        raw.set_annotations(mne.Annotations([1], [0], ["769"]))
+        return raw
+
+    monkeypatch.setattr(wap, "_open", opener)
+    for name in ("early", "late", "train"):
+        (tmp_path / f"{name}.gdf").touch()
+    master = _master(tmp_path, ("BarTrn1", "2025-01-02", "", "2", "late.gdf"),
+                     ("BarTr1", "2025-01-01", "", "1", "early.gdf"),
+                     ("Trn1", "2025-01-01", "", "3", "train.gdf"), column="gdf_file")
+    assert wap_inventory(master, ["BarTrn1"]) == [("01", "BarTrn1", 1), ("01", "BarTrn1", 2)]
+    trial = next(read_wap(master, "01", [1], condition="BarTrn1"))
+    assert trial.metadata["original_condition"] == "BarTr1"
+    assert trial.metadata["classifier_training_family"] == "Trn"
+    assert trial.metadata["original_channels"] == tuple(names)
+    assert trial.metadata["channel_source"] == "assumed_wap_template"
+    assert trial.metadata["unpositioned_channels"] == ["FCP1h", "FCP2h"]
+    assert trial.info["bads"] == ["C3"]
+    np.testing.assert_array_equal(trial.data, data[:, 100:600])
+    assert next(read_wap(master, "01", [1])).metadata["control"] == "open_loop"
+    names.reverse()
+    assert next(read_wap(master, "01", [1])).info.ch_names == names
+
+
+def test_batch_quality(tmp_path):
+    from motor_imagery.datasets.audit_wap import audit, metrics
+
+    _fif(tmp_path / "test_raw.fif")
+    master = _master(tmp_path, ("BarTr1", "2025-01-02", "", "2", "test_raw.fif"),
+                     ("Trn1", "2025-01-01", "", "1", "missing.gdf"))
+    output = tmp_path / "audit"
+    summary = audit(master, output, ["Trn1", "BarTrn1"])
+    assert summary["conditions"]["Trn1"]["failed_sessions"] == 1
+    bar = summary["conditions"]["BarTrn1"]
+    assert bar["left"] == bar["right"] == 1
+    assert bar["sessions_below_two_per_class"] == 1
+    assert "test_raw" not in (output / "summary.json").read_text()
+    with pytest.raises(FileExistsError):
+        audit(master, output, ["Trn1"])
+    sine = np.sin(2 * np.pi * 10 * np.arange(3000) / 2000) * 1e-6
+    m = metrics(np.stack([sine, np.zeros_like(sine)]), 2000)
+    assert m["flat"] == [False, True]
+    assert m["mu_uv2"] == pytest.approx([0.5, 0])
+    assert m["ptp_uv"] == pytest.approx([2, 0])

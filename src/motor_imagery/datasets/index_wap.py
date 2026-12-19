@@ -10,12 +10,13 @@ from datetime import date
 from pathlib import Path
 
 from .gdf import inspect_gdf
+from .wap import canonical_condition, protocol
 
 _FOLDER = re.compile(r"(?P<subject>.+?)\s+(?P<month>\d{4}-(?:0[1-9]|1[0-2]))")
 _TASK = re.compile(r"(?<![a-z])(?:bar[ _-]*)?trn?[ _-]*[1-9]\d*(?![a-z0-9])", re.I)
 _DATE = re.compile(r"(?<!\d)(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)(?!\d)")
 _PREFIX = re.compile(r"^(?P<number>\d+)(?P<code>[^\W\d_]+)_")
-_COLUMNS = ("subject", "type", "full_date", "recording_id", "gdf_file")
+_COLUMNS = ("subject", "type", "full_date", "recording_id", "gdf_file", "original_condition")
 
 
 def _identify(relative, header_date):
@@ -95,10 +96,13 @@ def scan(root, output):
                     channels[info["n_eeg"]] += 1
                     frequencies[info["sfreq"]] += 1
                     subject, task, day, problems = _identify(relative, info["date"])
+                    original = task
+                    task = canonical_condition(original)
+                    record.update(protocol(task))
                     # Uma gravação por arquivo, a conferir antes de interpretar como run.
                     file_id = hashlib.sha256(relative.as_posix().encode()).hexdigest()[:20]
                     row = dict(subject=subject, type=task, full_date=day,
-                               recording_id=file_id, gdf_file=str(path))
+                               recording_id=file_id, gdf_file=str(path), original_condition=original)
                     record.update(row)
                     if not info["n_eeg"]:
                         problems.append("no_eeg")

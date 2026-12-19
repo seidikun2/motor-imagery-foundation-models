@@ -1,4 +1,4 @@
-"""Read WAP recordings selected through a local final_master.csv."""
+"""Read WAP recordings selected through a local recording index."""
 
 import csv
 import re
@@ -11,16 +11,52 @@ import numpy as np
 from .core import Trial
 
 
+WAP_CHANNELS = tuple("FC1 FCz FC2 FCP1h FCP2h C3 C1 Cz C2 C4 CCP1h CCP2h CP1 CPz CP2 Pz".split())
+_GENERIC = tuple(f"Channel {n}" for n in range(1, 17))
+
+
+def canonical_condition(name):
+    return "BarTrn1" if name == "BarTr1" else name
+
+
+def protocol(name):
+    if re.fullmatch(r"BarTrn[1-9]\d*", name):
+        return {"control": "closed_loop_bars", "classifier_training_family": "Trn"}
+    if re.fullmatch(r"Trn[1-9]\d*", name):
+        return {"control": "open_loop"}
+    return {"control": "unknown"}
+
+
+def _apply_template(raw, metadata):
+    """Only infer labels for the exact generic GDF sequence in acquisition order."""
+    picks = mne.pick_types(raw.info, meg=False, eeg=True, exclude=[])
+    names = tuple(raw.ch_names[i] for i in picks)
+    metadata.update(original_channels=names, channel_source="header")
+    if names == _GENERIC:
+        raw.rename_channels(dict(zip(names, WAP_CHANNELS)))
+        metadata["channel_source"] = "assumed_wap_template"
+    elif names != WAP_CHANNELS:
+        return
+    # FCP1h/FCP2h are absent from this atlas. Never silently substitute FCC.
+    raw.set_montage("colin27_1005", on_missing="ignore", verbose=False)
+    metadata["montage"] = "colin27_1005"
+    metadata["unpositioned_channels"] = [
+        raw.ch_names[i] for i in picks if not np.isfinite(raw.info["chs"][i]["loc"][:3]).all()
+    ]
+
+
 def _session_rows(master, conditions=None, subject=None):
     """Rank unique calendar days before selecting sessions or reading files."""
     groups = {}
+    if conditions is not None:
+        conditions = {canonical_condition(c) for c in conditions}
     with master.open(encoding="utf-8-sig", newline="") as stream:
         table = csv.DictReader(stream)
         required = {"subject", "type", "full_date", "recording_id"}
         if not required.issubset(table.fieldnames or ()):
             raise ValueError("missing WAP master columns")
         for row in table:
-            person, condition = row["subject"], row["type"]
+            person, condition = row["subject"], canonical_condition(row["type"])
             if subject is not None and person != subject:
                 continue
             if conditions is not None and condition not in conditions:
@@ -72,6 +108,8 @@ def _checked_runs(master, rows, files, *, allow_missing=False):
             "full_date": row["full_date"],
             "recording_id": run,
             "source_column": column,
+            "original_condition": row.get("original_condition") or row["type"],
+            **protocol(canonical_condition(row["type"])),
         }
         records.append((path, metadata))
     return records
@@ -187,14 +225,15 @@ def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0
     Sessions are 1-based ranks of unique ISO calendar dates per subject and
     condition. The run is recording_id and trial is the absolute MNE sample
     of the 769/770 annotation. The interval in seconds is half-open, rounded
-    to samples. Original EEG channels, bad flags, positions and volts are
-    retained. No filters, rereferencing or repairs are applied.
+    to samples. Generic WAP GDF labels use the protocol template.
+    Original labels remain in metadata. No filters, rereferencing or repairs are applied.
 
     Metadata retains literal session_nb (if available), full_date, recording_id,
     source_column, source_format, event_sample and header frequencies in Hz.
     No acquisition rate prior to any repair is inferred from processed files.
     """
     master = Path(master).expanduser()
+    condition = canonical_condition(condition)
     for session, path, metadata in _recordings(master, str(subject), condition, sessions):
         with _open(path) as raw:
             metadata.update(
@@ -203,6 +242,8 @@ def read_wap(master, subject, sessions, *, condition="Trn1", interval=(-0.5, 2.0
                 highpass_hz=raw.info["highpass"],
                 lowpass_hz=raw.info["lowpass"],
             )
+            if metadata["source_format"] == "gdf":
+                _apply_template(raw, metadata)
             for sample, code, info, tmin, data, reasons in _segments(raw, interval):
                 yield Trial(
                     dataset="wap", subject=str(subject), session=session,
