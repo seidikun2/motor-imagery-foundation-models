@@ -5,6 +5,17 @@ comparar métodos convencionais e o Universal Brain Model (UBM), medir a
 generalização entre sessões e investigar a base neurofisiológica dos sinais
 usados na decisão.
 
+**Análise longitudinal com o projeto de alinhamento.** O módulo
+[`paired_models.py`](src/motor_imagery/paired_models.py) treina EEGNeX e
+EEGConformer e extrai representações do CBraMod congelado e de controles
+aleatórios. Recebe épocas de 1 s a 200 Hz em µV, sem rótulos do teste.
+Mantenha os dois repositórios na mesma pasta e execute
+`bash scripts/overnight.sh --study` em
+[motor-imagery-alignment](https://github.com/seidikun2/motor-imagery-alignment).
+Esse comando prepara o ambiente opcional com Braindecode 2.1, separa as
+tentativas, reaproveita o UBM da rodada 4 e calcula os contrastes pareados.
+Os dados e pesos permanecem locais.
+
 **MI-12 · [Rodada 4](docs/round4.md)** — quatro portes do UBM, múltiplas sementes, LOSO e janelas alinhadas aos eventos. Execute `uv run --locked python -m motor_imagery.round4`.
 
 **MI-12 · [Rodada 3](docs/round3.md)** — transferência entre dias e curvas de calibração. Execute `uv run --locked python -m motor_imagery.round3`.
